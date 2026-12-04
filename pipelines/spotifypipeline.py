@@ -8,7 +8,7 @@ import pandas as pd
 import time
 
 class Runner:
-    def __init__(self, local = True):
+    def __init__(self, local = False):
         if local:
             engine = MysqlClient().retry_engine( user_package='izzo', database='raw' )
         if not local:
@@ -25,7 +25,7 @@ class Extract():
     def __init__(self, runner):
         self.runner = runner or Runner()
 
-    def extract(self, endpoint: str, kwargs: dict | None = None) -> pd.DataFrame:
+    def extract(self, endpoint: str, **kwargs ) -> pd.DataFrame:
         fx = getattr(self.runner.spotify, endpoint, None)
         if not callable(fx):
             raise AttributeError(
@@ -34,10 +34,7 @@ class Extract():
                 )
         
         try:
-            if kwargs:
-                data = fx(**kwargs)
-            else:
-                data = fx()
+            data = fx(**kwargs) if kwargs else fx()
         except Exception as e:
             print(e)
             return pd.DataFrame()
@@ -269,6 +266,10 @@ class Load():
 
     def load_to_mysql(self, df : pd.DataFrame, name : str ):
         load_results = {}
+        
+        if df is None:
+            load_results[ name ] = "NoneType df"
+            return load_results
         
         if df.empty:
             load_results[ name ] = "empty df"

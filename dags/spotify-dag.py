@@ -11,31 +11,28 @@ DEFAULT_ARGS = {
 }
 
 @dag(
-    dag_id="Spotify-ETLPipelines",
+    dag_id="Spotify-ETLPipeline",
     default_args=DEFAULT_ARGS,
     start_date=datetime(2026, 1, 1),
-    schedule="30 6 * * *",
+    schedule="0 */2 * * *",
     catchup=False,
     max_active_runs=1,
-    tags = [ 'Establish Runner', 'Get Variables', 'Perform ETL Pipelines']
+    tags = [ 'Establish Runner', 'Get Variables', 'Perform ETL Pipeline']
 )
 def spotify_pipeline():
     @task
-    def est_runner() -> tuple[object, str]:
+    def est_runner() -> str:
         try:
-            runner = Runner()
+            _ = Runner()
             status = 'None stats for ClientBuild' 
         except Exception as e:
-            runner = None
             status = f"runner-established [ Exception ] : {e}"
         
-        return runner, status
+        return status
 
     @task
-    def get_latest_playtime( runner ) -> tuple[str, str]:
-        if runner is None:
-            raise TypeError( 'runner is NoneType' ) 
-         
+    def get_latest_playtime() -> str:
+        runner = Runner()
         query = """
                 select 
                     played_at 
@@ -51,35 +48,29 @@ def spotify_pipeline():
                 select '2026-12-03T14:53:46.122Z' as played_at 
                 """
 
-        try:
-            last_playtime = runner.mysql.query_to_df( query = query ) 
-        except Exception as e:
-            print( e )
-            return None
+        last_playtime = runner.mysql.query_to_df( query = query ) 
         
-        if not last_playtime.empty:
-            last_playtime = last_playtime["played_at"].iloc[0]
-        else:
-            return None
+        if last_playtime.empty or last_playtime["played_at"].iloc[0] is None:
+            return "last_playtime is None"
 
-        if last_playtime is not None:
-            status = f" last_playtime fetched at : [{last_playtime}] "
-        else:
-            status = f" last_playtime is NoneType : [{last_playtime}] "
-        return last_playtime, status
+        last_playtime = str(last_playtime["played_at"].iloc[0])
+        return f"last_playtime fetched;-{last_playtime}"
 
     @task
-    def perform_etl( runner, runner_status, last_playtime_status, last_playtime : str | None ) -> tuple[ pd.DataFrame, str ]:
+    def perform_etl( runner_status : str, last_playtime_status : str ) ->  str :
+        runner = Runner()
+
+        last_playtime = last_playtime_status.split( ';-' )[1].strip() 
         fetch = Extract( runner )
-        df = fetch.extract_recently_played( last_played_at= last_playtime )
+        df = fetch.extract_recently_played( last_played_at = last_playtime )
 
         fetch_status = f"fetched across [ extract_recently_played ] : len(df) = {len( df )}"
 
         if df.empty:
-            return pd.DataFrame(), f" Null Dataframe passed to Transform Stage "
+            return f" {runner_status} --> {last_playtime_status} --> {fetch_status}"
 
         try:
-            df = Transform().clean_get_recently_played( df = df )
+            df = Transform.clean_get_recently_played( df = df )
             transform_status = f"Complete Transform Stage : len(df) = [{len( df )}]"
         except Exception as e:
             df = None
@@ -91,10 +82,9 @@ def spotify_pipeline():
         return f" {runner_status} --> {last_playtime_status} --> \
             {fetch_status} --> {transform_status} --> {load_status}"
 
-    runner, runner_status = est_runner()
-    latest_playtime, playtime_status = get_latest_playtime( runner=runner )
-
-    perform_etl( runner , runner_status, playtime_status, last_playtime= latest_playtime )
+    runner_status = est_runner()
+    playtime_status = get_latest_playtime()
+    perform_etl( runner_status, playtime_status )
 
 dag = spotify_pipeline()
 

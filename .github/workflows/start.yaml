@@ -1,11 +1,12 @@
 name: Compose Up
 
 on:
-  push:
-    branches:
-      - main
-    paths-ignore:
-      - "**.md"
+  #push:
+  #  branches:
+  #    - main
+  #  paths-ignore:
+  #    - "**.md"
+  #    - "dags/**"
   #schedule:
   #  - cron: "0 1 * * *"
   workflow_dispatch:
