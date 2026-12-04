@@ -12,9 +12,12 @@ we want to suggest user
 
 First goal is to study users overall, this endpoint will play part doing so:
     
-    ✔️ (1) https://api.spotify.com/v1/me/top/{type} 
-        - get user top activity with artists or track toggle
-        Documentation : https://developer.spotify.com/documentation/web-api/reference/get-users-top-artists-and-tracks
+    ✔️ (1.1) https://api.spotify.com/v1/me/top/{type} 
+        - get user top activity with track 
+        Documentation : https://developer.spotify.com/documentation/web-api/reference/get-users-top-artists-and-tracks         
+    ✔️ (1.2) https://api.spotify.com/v1/me/top/{type}    
+        - get user top activity with artists 
+        Documentation : https://developer.spotify.com/documentation/web-api/reference/get-users-top-artists-and-tracks        
 
     ✔️ (2) https://api.spotify.com/v1/me/following
         - get following artist
@@ -24,13 +27,17 @@ First goal is to study users overall, this endpoint will play part doing so:
         - followed albumns
         Documentation :  https://developer.spotify.com/documentation/web-api/reference/get-users-saved-albums
 
+    ✔️ (4) https://api.spotify.com/v1/me/tracks
+        - users save track
+        Documentation: https://developer.spotify.com/documentation/web-api/reference/get-users-saved-tracks        
+
 Then we will see users activity progrwssive with time
 
-    ✔️ (1) https://api.spotify.com/v1/me/player
+    ❌ (1) https://api.spotify.com/v1/me/player
         - real time user playing
         Documentation : https://developer.spotify.com/documentation/web-api/reference/get-information-about-the-users-current-playback
 
-    ✔️ (2) https://api.spotify.com/v1/me/player/devices
+    ❌ (2) https://api.spotify.com/v1/me/player/devices
         - user prefred device, smartphone or laptop or love to listen via tv
         Documentatipn : https://developer.spotify.com/documentation/web-api/reference/get-a-users-available-devices
 
@@ -38,7 +45,7 @@ Then we will see users activity progrwssive with time
         - user playback histoey
         Documentation : https://developer.spotify.com/documentation/web-api/reference/get-recently-played
 
-    ✔️ (4) https://api.spotify.com/v1/me/player/queue
+    ❌ (4) https://api.spotify.com/v1/me/player/queue
         - Users Queue
         Documentation : https://developer.spotify.com/documentation/web-api/reference/get-queue
 
@@ -46,13 +53,11 @@ Then we will see users activity progrwssive with time
         - Users Playlist
         Documemtation: https://developer.spotify.com/documentation/web-api/reference/get-a-list-of-current-users-playlists
 
-    (6) https://api.spotify.com/v1/playlists/{playlist_id}/items
+    🚧 Manually Pulled For Now 
+        (6) https://api.spotify.com/v1/playlists/{playlist_id}/items
         - get the playlist items
         Documemtatopm : https://developer.spotify.com/documentation/web-api/reference/get-playlists-items
     
-    (7) https://api.spotify.com/v1/me/tracks
-        - users save track
-        Documentation: https://developer.spotify.com/documentation/web-api/reference/get-users-saved-tracks
 """
 
 class SpotifyUtility:
@@ -132,6 +137,31 @@ class SpotifyUtility:
 
     def get_users_saved_albums( self ):
         url = "https://api.spotify.com/v1/me/albums"
+        params = { 'limit' : 50, 'offset' : 0 }
+
+        response = []
+        with requests.session() as session:
+            if self.header:
+                session.headers.update( self.header )
+                    
+            while True:    
+                res = session.get( url, params= params )
+                res.raise_for_status()
+                data : dict = res.json()
+
+                if data.get( 'items' ):
+                    response.extend( data.get( 'items' ) )
+
+                if not data.get( 'next' ):
+                    break
+                else:
+                    url = data.get( 'next' )
+                    params = None
+
+        return response
+
+    def get_users_saved_tracks( self ):
+        url = "https://api.spotify.com/v1/me/tracks"
         params = { 'limit' : 50, 'offset' : 0 }
 
         response = []
@@ -253,7 +283,8 @@ class SpotifyUtility:
 
             while True:
                 res = session.get( url = url, params = params, timeout=30 )
-
+                res.raise_for_status()
+                
                 if res is not None and  res.json():
                     data : dict = res.json()
                     response.extend( data.get( 'items' )  )
@@ -268,10 +299,12 @@ class SpotifyUtility:
         return response
 
     def get_user_playlist_items(self, playlist_id : str):
-        url = f"https://api.spotify.com/v1/playlists/{playlist_id}/items"
+        url = f"https://api.spotify.com/v1/playlists/{str( playlist_id )}/items"
+        
         params = {
-            'fields' : 'items(added_at,added_by.id,track(id,name,href,album(id,name,href))', 
-            'limit' : 50
+            'fields' : 'next,items(added_at,added_by.id,track(name,href,album(name,href)))', 
+            'limit' : 50,
+            'offset' : 0
             }      
 
         response = []
@@ -281,8 +314,8 @@ class SpotifyUtility:
 
             while True:
                 res = session.get( url = url , params = params, timeout=30 ) 
-                res.raise_for_status()
-                print( res )  
+                #res.raise_for_status()
+                print( res.json() )  
 
                 data : dict = res.json()
 

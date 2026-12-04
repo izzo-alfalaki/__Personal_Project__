@@ -13,7 +13,6 @@ from common.utility.gitutility import GitRequest
 from common.connection.mysql import MysqlClient
 from common.utility.mysqlutility import MySQL
 
-from common.utility.larkutility import LarkRequests
 from common.connection.larkclient import LarkClient
 from common.utility.larkutillitysdk import LarkSDK
 
@@ -22,7 +21,6 @@ from config.lark_report_table import BASE_TOKEN as APP_TOKEN, GIT_REPORT
 class Runner:
     def __init__(self, local : bool = False ):
         self.Git = GitRequest(GitClient().declare())
-        self.Lark = LarkRequests( LarkClient().declare(), APP_TOKEN)
     
         gcp = GcpClient()
         self.BigQuery = BigQuery( gcp.bq_client(), gcp.get_credits(), gcp.project_id )
