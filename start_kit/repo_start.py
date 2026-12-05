@@ -46,5 +46,5 @@ def write_init():
             file.write('')
             print( f'created {name}')
 
-writes_dags()
+#writes_dags()
 write_init()

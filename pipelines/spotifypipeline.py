@@ -65,13 +65,17 @@ class Extract():
         return self.extract( 'get_users_saved_tracks' )
 
     def extract_recently_played( self, last_played_at : str = None ):
-        return self.extract( 'get_recently_played', last_played_at = last_played_at )
+        return self.extract( 'get_recently_played', time_str = last_played_at, before = False )
 
-    def extract_playlist( self ):
-        playlist_list =  self.extract( 'get_users_playlist' )
-
+    def extract_playlist_list( self ):
+        playlist_list =  self.extract( 'get_user_playlist' )
         ids = playlist_list['id'].unique().tolist()
+        return playlist_list, ids
 
+    def extract_playlist_items( self, ids : list ):
+        if not ids:
+            return ()
+        
         playlist_items = {}
 
         for x in ids:
@@ -83,7 +87,7 @@ class Extract():
 
             playlist_items[ x ] = res
 
-        return playlist_list, playlist_items 
+        return playlist_items 
 
 class Transform():
     def __init__( self ):
@@ -229,10 +233,8 @@ class Transform():
     def clean_get_user_playlist_items( data : dict ) -> pd.DataFrame:
         all_df = []
         for key, items in data.items():
-            if items is not None and isinstance( items , dict ) and len(items) > 0:
-                df = pd.json_normalize( items.get( 'items' ) )
-            else:
-                df = pd.DataFrame()
+            df = pd.json_normalize( items )
+            
 
             df['working_palylist_id'] = str( key )
 
@@ -244,17 +246,29 @@ class Transform():
         dy = pd.concat( all_df )
         dy : pd.DataFrame
             
-        col = 'track.artists'
-        if col in dy.columns:
-            dy[ 'artist' ] = dy[ col ].apply( 
-                lambda x: 
-                    
-                [ y.get( 'name' ) if y is not None and isinstance( y, dict ) else y 
-                    for y in x ] 
+        col = [ 'item.album.artists', 'item.artists' ]
+        key = [ 'album_artists',  'artists' ]
+        for c, k in zip( col, key):
+            if c in dy.columns:
+                name = f'{k}_name'
+                dy[ name ] = dy[ c ].apply( lambda x : 
+                                                 
+                    [ (y.get( 'name' ) if isinstance( y, dict) and y is not None else y )  for y in x ]
+                     if isinstance( x, list ) and x is not None else x
+                    )
 
-                if x is not None and isinstance( x, list ) else x)
+                id = f'{k}_id'
+                dy[ id ] = dy[ c ].apply( lambda x : 
+                                                 
+                    [ (y.get( 'id' ) if isinstance( y, dict) and y is not None else y )  for y in x ]
+                     if isinstance( x, list ) and x is not None else x
+                    )
 
-            dy = dy.drop( columns = [ col ] )
+        try:
+            dy = dy.drop( columns = ( col + ['item.album.images'] ) )
+        except Exception as e:
+            print( e )
+            return dy        
 
         dy.columns = dy.columns.str.lower().str.replace(".", "_").str.strip()
 
@@ -279,14 +293,14 @@ class Load():
             self.runner.mysql.load_df_to_table( df, name, if_exists='append' )
             load_results[ name ] = f'successfully uploaded : [ {len(df)} ] rows to {name}'
         except Exception as e:
-            init_str =  f'error truncate table to existing table : {e}'
+            init_str =  f'error truncate table to existing table : {str(e)}'
             new_name = f"{name}_fail_{int( time.time() )}"
 
             for c in df.columns:
                 df[ c ] = df[c].astype( str )           
 
             try:
-                self.runner.mysql.load_df_to_table( df, name, if_exists='replace' )
+                self.runner.mysql.load_df_to_table( df, new_name, if_exists='replace' )
                 load_results[ name ] = f'{init_str} --> Success-On-Retry : [ {len(df)} ] rows to { new_name}'
             except Exception as e:
                 load_results[ name ] = f"{init_str} ----> Error for { new_name } : {e}"    

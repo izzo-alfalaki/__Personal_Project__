@@ -11,7 +11,7 @@ DEFAULT_ARGS = {
 }
 
 @dag(
-    dag_id="Spotify-ETLPipeline",
+    dag_id="Spotify-ETLRecentlyPlayed",
     default_args=DEFAULT_ARGS,
     start_date=datetime(2026, 1, 1),
     schedule="0 */2 * * *",
@@ -26,7 +26,7 @@ def spotify_pipeline():
             _ = Runner()
             status = 'None stats for ClientBuild' 
         except Exception as e:
-            status = f"runner-established [ Exception ] : {e}"
+            status = f"runner-established [ Exception ] : { str(e) }"
         
         return status
 
@@ -43,12 +43,12 @@ def spotify_pipeline():
                     , 19) as datetime ) desc 
                 limit 1
                 """    
-        
-        query = """
-                select '2026-12-03T14:53:46.122Z' as played_at 
-                """
 
-        last_playtime = runner.mysql.query_to_df( query = query ) 
+        try:
+            last_playtime = runner.mysql.query_to_df( query = query )
+        except Exception as e:
+            print( e )
+            last_playtime = pd.DataFrame() 
         
         if last_playtime.empty or last_playtime["played_at"].iloc[0] is None:
             return "last_playtime is None"
@@ -60,21 +60,22 @@ def spotify_pipeline():
     def perform_etl( runner_status : str, last_playtime_status : str ) ->  str :
         runner = Runner()
 
-        last_playtime = last_playtime_status.split( ';-' )[1].strip() 
+        try:
+            last_playtime = last_playtime_status.split( ';-' )[1].strip()
+        except Exception as e:
+            last_playtime = None
+
         fetch = Extract( runner )
         df = fetch.extract_recently_played( last_played_at = last_playtime )
 
         fetch_status = f"fetched across [ extract_recently_played ] : len(df) = {len( df )}"
-
-        if df.empty:
-            return f" {runner_status} --> {last_playtime_status} --> {fetch_status}"
 
         try:
             df = Transform.clean_get_recently_played( df = df )
             transform_status = f"Complete Transform Stage : len(df) = [{len( df )}]"
         except Exception as e:
             df = None
-            transform_status = f"Error at Transform Stage : [{e}]" 
+            transform_status = f"Error at Transform Stage : [{str(e)}]" 
     
         load = Load( runner )
         load_status = load.load_to_mysql( df=df, name = 'recently_played' )
@@ -87,8 +88,3 @@ def spotify_pipeline():
     perform_etl( runner_status, playtime_status )
 
 dag = spotify_pipeline()
-
-    
-
-
-

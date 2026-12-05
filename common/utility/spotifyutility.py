@@ -223,19 +223,26 @@ class SpotifyUtility:
 
         return response
 
-    def get_recently_played( self, last_played_at : str = None  ):
+    def get_recently_played( self, time_str : str = None, before : bool = False  ):
         url = "https://api.spotify.com/v1/me/player/recently-played"
         
         params = { 'limit' : 50 }
-        
-        if last_played_at:
-            date =  pd.to_datetime( last_played_at )
+
+        if time_str:
+            date =  pd.to_datetime( time_str )
             ms = int( date.timestamp() * 1000 )
-            params[ 'after'] = ms
+
+            if not before:    
+                print( f'using passed str :{ms}' )
+                params[ 'after'] = ms
+            if before:
+                print( 'using before params' )
+                params[ 'before'] = ms
         else:
-            ms = int(time.time() * 1000)
+            print( '[args]: `before` is truth when time_str is NoneType' )
+            ms = int( time.time() * 1000 )
             params[ 'before'] = ms
-                
+
         response = []
         with requests.session() as session:
             if self.header:
@@ -302,7 +309,7 @@ class SpotifyUtility:
         url = f"https://api.spotify.com/v1/playlists/{str( playlist_id )}/items"
         
         params = {
-            'fields' : 'next,items(added_at,added_by.id,track(name,href,album(name,href)))', 
+            #'fields' : 'items(added_at,added_by.id,track(name,href,album(name,href)))', 
             'limit' : 50,
             'offset' : 0
             }      
@@ -314,8 +321,7 @@ class SpotifyUtility:
 
             while True:
                 res = session.get( url = url , params = params, timeout=30 ) 
-                #res.raise_for_status()
-                print( res.json() )  
+                res.raise_for_status()
 
                 data : dict = res.json()
 
@@ -328,7 +334,7 @@ class SpotifyUtility:
                     url = data.get( 'next' )
                     params = None
 
-                time.sleep( 30 )
+                time.sleep( 15 )
 
         return response
 
