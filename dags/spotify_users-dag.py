@@ -1,20 +1,3 @@
-"""
-    def extract_top_artist( self ): 
-        return self.extract( 'get_users_top_items', type = 'artists' )
-
-    def extract_top_tracks( self ):
-        return self.extract( 'get_users_top_items', type = 'tracks' )
-
-    def extract_following( self ):
-        return self.extract( 'get_users_following_artists' )
-
-    def extract_albums( self ):
-        return self.extract( 'get_users_saved_albums' )
-
-    def extract_tracks( self ):
-        return self.extract( 'get_users_saved_tracks' )
-"""
-
 import pandas as pd
 from collections.abc import Callable
 from datetime import datetime, timedelta

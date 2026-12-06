@@ -53,7 +53,7 @@ Then we will see users activity progrwssive with time
         - Users Playlist
         Documemtation: https://developer.spotify.com/documentation/web-api/reference/get-a-list-of-current-users-playlists
 
-    🚧 Manually Pulled For Now 
+    ✔️ Manually Pulled For Now 
         (6) https://api.spotify.com/v1/playlists/{playlist_id}/items
         - get the playlist items
         Documemtatopm : https://developer.spotify.com/documentation/web-api/reference/get-playlists-items
@@ -75,6 +75,7 @@ class SpotifyUtility:
         url = "https://api.spotify.com/v1/me"
 
         response = requests.get( url, headers=self.header, timeout=30 )
+        response.raise_for_status()
         return response.json()
 
     def get_users_top_items(self, type):
@@ -195,9 +196,10 @@ class SpotifyUtility:
         url = "https://api.spotify.com/v1/me/player"
 
         response = requests.get( url = url, headers=self.header)
+        response.raise_for_status()
         if response is not None:
             response = response.json()
-
+            
         else:
             print( response )
             response = {}
@@ -214,6 +216,7 @@ class SpotifyUtility:
         url = "https://api.spotify.com/v1/me/player/devices"
         
         response = requests.get( url = url, headers=self.header)
+        response.raise_for_status()
         if response is not None:
             response = response.json()
 
@@ -272,6 +275,7 @@ class SpotifyUtility:
         url = "https://api.spotify.com/v1/me/player/queue"
 
         response = requests.get( url = url,  headers=self.header )
+        response.raise_for_status()
 
         if response is not None:
             return response.json()
@@ -337,4 +341,3 @@ class SpotifyUtility:
                 time.sleep( 15 )
 
         return response
-

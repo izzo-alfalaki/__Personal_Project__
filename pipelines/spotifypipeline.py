@@ -17,37 +17,45 @@ class Runner:
         self.mysql = MySQL( engine )
 
         spotify_client = SpotifyClient( mysqlclient= self.mysql )
-        spotify_access_token = spotify_client.build_client()
+        self.tokens : dict = spotify_client.build_client()
         
-        self.spotify = SpotifyUtility( access_token= spotify_access_token )
-
 class Extract():
     def __init__(self, runner):
         self.runner = runner or Runner()
 
     def extract(self, endpoint: str, **kwargs ) -> pd.DataFrame:
-        fx = getattr(self.runner.spotify, endpoint, None)
-        if not callable(fx):
-            raise AttributeError(
-                f"'{type(self.runner.spotify).__name__}' has no callable endpoint"
-                f" '{endpoint}'" 
-                )
+        all_data = []
+        for user, access_token in self.runner.tokens.items():
+            print( f"extracting for user : {user}" )
         
-        try:
-            data = fx(**kwargs) if kwargs else fx()
-        except Exception as e:
-            print(e)
-            return pd.DataFrame()
+            fx = getattr( SpotifyUtility(access_token= access_token), endpoint, None)
+            if not callable(fx):
+                raise AttributeError( f"'{type(SpotifyUtility).__name__}' has no callable endpoint :'{endpoint}'" )
 
-        if not data:
-            print("response not convertable to dataframe")
-            return pd.DataFrame()
+            try:
+                data = fx(**kwargs) if kwargs else fx()
+            except Exception as e:
+                print( f"response not convertable to dataframe : [  {e} ]")            
+                data = {}
+                
+            if data:
+                df = pd.json_normalize(data)
+                    
+                trunc = pd.DataFrame()
+                trunc['rows'] = [ i for i in range(1, ( len(df) + 1), 1) ]
+                trunc[ 'client_unique_id' ] = user
+                trunc = trunc.drop( columns='rows' )
 
-        try:
-            return pd.json_normalize(data)
-        except Exception as e:
-            print(e)
-            return pd.DataFrame()
+                col = [ c for c in df.columns ]
+                trunc[ col ] = df[ col ]
+
+                df = trunc
+                all_data.append( df )
+
+            else:
+                all_data.append( pd.DataFrame() )
+
+        return pd.concat( all_data )
 
     def extract_top_artist( self ): 
         return self.extract( 'get_users_top_items', type = 'artists' )
@@ -77,13 +85,16 @@ class Extract():
             return ()
         
         playlist_items = {}
-
-        for x in ids:
-            try:
-                res = self.runner.spotify.get_user_playlist_items( playlist_id = x )
-            except Exception as e:
-                print( e )
-                res = {}
+        for users, access_token in self.runner.tokens.items():
+            for x in ids:
+                try:
+                    res = SpotifyUtility(access_token).\
+                        get_user_playlist_items( playlist_id = x )
+                    res[ 'client_unique_id' ]  = users
+        
+                except Exception as e:
+                    print( e )
+                    res = {}
 
             playlist_items[ x ] = res
 
@@ -108,12 +119,18 @@ class Transform():
         if df.empty:
             return df
 
-        df[ 'album.artists' ] = df[ 'album.artists' ].apply( lambda x : [  
-            y.get( 'name' ) if isinstance( y, dict) and y is not None else y for y in x ] 
-                if isinstance(x, list ) and x is not None else x )
+        for alf, bet, chr in zip( 
+            [ 'album_artists_name', 'album_artists_id', 'artists_name', 'artists_id' ], 
+            [ 'album.artists', 'album.artists', 'artists', 'artists' ], 
+            [ 'name', 'id', 'name', 'id' ]  ):
+        
+            df[ alf ] = df[ bet ].apply( lambda x : [  
+                y.get( chr ) if isinstance( y, dict) and y is not None else y for y in x ] 
+                    if isinstance(x, list ) and x is not None else x )
 
-        if 'album.images' in df.columns and 'album.artists' in df.columns:
-            df = df.drop( columns= [ 'album.images', 'album.artists' ] )
+        required = {'album.images', 'album.artists', 'artists'}
+        if required.issubset(df.columns):
+            df = df.drop( columns= [ 'album.images', 'album.artists', 'artists' ] )
 
         df.columns = df.columns.str.lower().str.replace(".", "_").str.strip()
         
@@ -131,46 +148,43 @@ class Transform():
     def clean_get_user_saved_albums( df : pd.DataFrame ):
         if df.empty:
             return df
-
+        
         col = 'album.tracks.items'
         if col in df.columns:
 
             all_row_df = []
             for r, idx in zip( df[col], df['album.id']):
-                if r is not None and isinstance( r, dict ):
+                if r is not None and not isinstance( r, float ):
                     row_df = pd.json_normalize( r )
-                    row_df[ 'album.id'] = idx 
-
-
+                else:
+                    row_df = pd.DataFrame()
+                
+                row_df[ 'album.id'] = idx
                 all_row_df.append( row_df )
 
             rows = pd.concat( all_row_df )
-            rows : pd.DataFrame
-
-            for alfa, bete in zip( [ 'artists_name', 'artists_id'], [  'name', 'id'  ] ):
-                rows[ alfa ] = rows[ 'artists' ].apply( lambda x : 
-                                                    [ ( y.get( bete ) if y is not None and isinstance( y, dict ) else y ) 
-                                                        for y in x   ]
-                                                        if isinstance( x, list ) and x is not None else x  )
-        
-            rows = rows.drop(  columns = 'artists' )
-    
-            #rows.to_csv( f'{clean_csv}/get_user_saved_albums_rows.csv')
-            #df.to_csv( f'{clean_csv}/get_user_saved_albums.csv' )
-
-            # same_col = [ c for c in rows.columns if c in df.columns ]
-            #if same_col:
-            #    df = pd.merge( left = df, right = rows, how = 'left', on = same_col )
 
             df = pd.merge( left = rows, right = df, how = 'left', on = 'album.id' )
-            df['album_copyrights'] = df['album.copyrights'].apply( lambda x: 
-                                                                [  y.get( 'text' ) if y is not None and isinstance( y, dict ) else y for y in x ] if isinstance( x, list ) and x is not None  else x
-                                                                ) 
+            
+            try:
+                for alfa, bete, chr in zip( 
+                    [ 'artists_name', 'artists_id', 'album_artists_name', 'album_artists_id'], 
+                    [ 'artists', 'artists', 'album.artists', 'album.artists' ], 
+                    [  'name', 'id', 'name', 'id'  ] ):
+                    df[ alfa ] = df[ bete].apply( lambda x : [ y.get( chr ) if y is not None and isinstance( y, dict ) else y for y in x ]
+                                                            if isinstance( x, list ) and x is not None else x  )            
+            
+                df['album_copyrights'] = df['album.copyrights'].apply( lambda x: 
+                                                                    [  y.get( 'text' ) if y is not None and isinstance( y, dict ) else y for y in x ] if isinstance( x, list ) and x is not None  else x
+                                                                    ) 
 
-            df['album_copyrights'] = df['album_copyrights'].apply( lambda x : x[0] if x is not None and isinstance( x, list) else x )
-
-            df = df.drop( columns= [ 'album.images', 'album.artists', col, 'album.copyrights' ] )
-
+                df['album_copyrights'] = df['album_copyrights'].apply( lambda x : x[0] if x is not None and isinstance( x, list) else x )
+                
+                df = df.drop( columns= [ 'album.images', 'album.artists', 'artists', 'album.copyrights', 'album.tracks.items' ] )
+            except Exception as e:
+                            print( e )
+                            pass
+        
         df.columns = df.columns.str.lower().str.replace(".", "_").str.strip() 
         return df
 
@@ -194,7 +208,7 @@ class Transform():
 
         try:
             for col in [ 'track.album.artists', 'track.artists'  ]:
-                df[col] = df[col].apply( lambda x : x[0] if x is not None and x[0] else x )
+                df[col] = df[col].apply( lambda x : x[0] if x is not None and not isinstance( x, float) else x )
         except Exception as e:
             print( f"error at normalizing dictionary columns : {e}" )
             print( 'retrun : input df' )
@@ -306,3 +320,45 @@ class Load():
                 load_results[ name ] = f"{init_str} ----> Error for { new_name } : {e}"    
 
         return load_results
+
+from common.utility.mysqlutility import MySQL
+from common.connection.mysql import MysqlClient
+
+from common.utility.bigqueryutility import BigQuery
+from common.connection.gcpclient import GcpClient
+
+import pandas as pd
+import time
+
+class PostETL():
+    def __init__(self, local = False):
+        if local:
+            engine = MysqlClient().retry_engine( user_package='izzo', database='raw' )
+        if not local:
+            engine = MysqlClient().engine( user_package='izzo', database='raw' )
+    
+        self.mysql = MySQL( engine )
+
+        self.bigquery = BigQuery( client = GcpClient().bq_client(), 
+                                  project_id = GcpClient().project_id, 
+                                  credits = GcpClient().get_credits() ) 
+
+    def from_mysql_tq_bq( self, query ):
+        try:
+            df = self.mysql.query_to_df( query = query )
+        except Exception as e:
+            print( e )
+            df = pd.DataFrame()
+
+        if df.empty:
+            return 
+
+        
+        
+
+        
+
+
+
+
+            

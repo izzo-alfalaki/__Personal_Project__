@@ -91,27 +91,7 @@ class SpotifyClient:
         self.redirect_uri = REDIRECT_URI
         self.mysqlclient = mysqlclient
 
-    def get_stored_token(self ):
-        query = """
-        SELECT 
-            access_token, refresh_token,  expires_at as age 
-        FROM spotify_tokens 
-        ORDER BY cast( left( unique_timestamp , 19 ) as datetime) DESC LIMIT 1;
-        """
-        if callable( self.mysqlclient.query_to_df ):
-            df : pd.DataFrame 
-            df = self.mysqlclient.query_to_df( query )
-            
-            if int( time.time() ) >= ( df['age'].iloc[0] - 60 ):
-                print( 'token_expired : execute refresh' )
-                return 0, df['refresh_token'].iloc[0]
-            else:
-                return 1, df['access_token'].iloc[0]
-            
-        else:
-            raise ValueError( 'mysqlclient is not callable or does not have query_to_df method' )
-
-    def refresh_access_token(self, refresh_token : str):
+    def refresh_access_token(self, refresh_token : str) -> dict :
         url = "https://accounts.spotify.com/api/token"
 
         raw_creds = f"{self.client_id}:{self.client_secret}".encode("utf-8")
@@ -135,38 +115,61 @@ class SpotifyClient:
 
         return res
 
-    def check_token(self):
-        code, token = self.get_stored_token()
-        if code == 1:
-            return token
-
-        if code == 0:
-            return self.refresh_access_token( token )
-
-    def store_token( self , code):
-        if isinstance( code, dict ):
-            data = code        
+    def store_token( self , data : dict, user: str ):
+        if data is None or not data:
+            raise TypeError( 'Try check refrsh_token - no propper response return' )
             
-            data['expires_at'] = int( time.time()) + data.get('expires_in', 3600)
+        data['expires_at'] = int( time.time()) + data.get('expires_in', 3600)
+        data['user_id'] = user
+        df = pd.json_normalize( data )
 
-            df = pd.json_normalize( data )
+        if callable( self.mysqlclient.load_df_to_table ):
+            try:
+                self.mysqlclient.load_df_to_table( df, 'spotify_tokens', if_exists='append' )
+            except Exception as e:
+                print( f"Error storing token: {e}" )
+                backup_table = f"spotify_tokens_backup_{int(time.time())}"
+                self.mysqlclient.load_df_to_table( df, backup_table, if_exists='append' )
+        
+        return data.get( 'access_token', None )
 
-            if callable( self.mysqlclient.load_df_to_table ):
-                try:
-                    self.mysqlclient.load_df_to_table( df, 'spotify_tokens', if_exists='append' )
-                except Exception as e:
-                    print( f"Error storing token: {e}" )
-                    backup_table = f"spotify_tokens_backup_{int(time.time())}"
-                    self.mysqlclient.load_df_to_table( df, backup_table, if_exists='append' )
-            return data.get( 'access_token', None )
+    def client_status(self ):
+        query = """
+            with a as(    
+                SELECT 
+                    access_token, refresh_token, expires_at as age, user_id,
+                    ROW_NUMBER() over ( 
+                    PARTITION BY user_id order by cast( left( unique_timestamp , 19 ) as datetime) DESC ) as rn
+                FROM spotify_tokens   
+            ) 
+            SELECT * from a where rn = 1 and user_id is not null;
+        """
 
-        if isinstance( code, str ):
-            return code
+        if callable( self.mysqlclient.query_to_df ):
+            df : pd.DataFrame 
+            df = self.mysqlclient.query_to_df( query )
 
-    def build_client(self):
-        token = self.check_token()
-        access_token = self.store_token( token )
-        return access_token
+            tokens = {}
+            for user, access, refresh, age in zip( df['user_id'], df['access_token'], df['refresh_token'], df['age'] ):
+                if int( time.time() ) >= ( age - 60 ):    
+                    print( 'token_expired : execute refresh' )
+                    result = self.refresh_access_token( refresh )
+                    new_access = self.store_token( result, str( user ) )
+                    tokens[ user  ] = new_access   
+                else:
+                    tokens[ user ]  = access
+
+            return tokens
+        else:
+            raise ValueError( 'mysqlclient is not callable or does not have query_to_df method' )
+
+    def build_client(self) -> list:
+        token = self.client_status()
+
+        if not token:
+            raise ValueError( 'There are no working clients' )
+        
+        return token
 
 """
 def framework_for_dags():
