@@ -220,7 +220,9 @@ class Transform():
                     [ 'track.album.artists', 'track.album.artists', 'track.artists', 'track.artists' ],
                     [ 'name', 'id', 'name', 'id' ] 
                 ):
-                df[x] = df[y].apply( lambda x: x.get( z ) if isinstance( x, dict ) and x is not None else x )
+                #df[x] = df[y].apply( lambda x: x.get( z ) if isinstance( x, dict ) and x is not None else x )
+                df[x] = df[y].apply( lambda beta: [ alpha.get( z ) if isinstance( alpha, dict ) and alpha is not None else alpha  for alpha in beta] 
+                                       if isinstance( beta, list ) and beta is not None else beta ) 
         except Exception as e:
             print( f'error retrieving value from dictonary columms : [Error]  {e}' )
             return df
@@ -352,13 +354,3 @@ class PostETL():
 
         if df.empty:
             return 
-
-        
-        
-
-        
-
-
-
-
-            
