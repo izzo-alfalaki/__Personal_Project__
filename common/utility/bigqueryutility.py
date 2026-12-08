@@ -83,12 +83,13 @@ class BigQuery:
         """
         if list_exists:
             for c in list_exists:
-                try:
-                    df[c] = df[c].apply( 
-                        lambda x : ast.literal_eval( x ) if not isinstance(x, float) and x is not None else x )
-                except Exception as e:
-                    print( e )
-                    pass
+                if c in df.columns:
+                    try:
+                        df[c] = df[c].apply( 
+                            lambda x : ast.literal_eval( x ) if not isinstance(x, float) and x is not None else x )
+                    except Exception as e:
+                        print( e )
+                        pass
 
         df = self.std_cols(df)
         destination = f'{dataset}.{table}'

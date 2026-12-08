@@ -4,6 +4,9 @@ from common.utility.spotifyutility import SpotifyUtility
 from common.utility.mysqlutility import MySQL
 from common.connection.mysql import MysqlClient
 
+from common.utility.bigqueryutility import BigQuery
+from common.connection.gcpclient import GcpClient
+
 import pandas as pd
 import time
 
@@ -206,13 +209,13 @@ class Transform():
         if df.empty:
             return pd.DataFrame()
 
-        try:
-            for col in [ 'track.album.artists', 'track.artists'  ]:
-                df[col] = df[col].apply( lambda x : x[0] if x is not None and not isinstance( x, float) else x )
-        except Exception as e:
-            print( f"error at normalizing dictionary columns : {e}" )
-            print( 'retrun : input df' )
-            return df
+        #try:
+        #    for col in [ 'track.album.artists', 'track.artists'  ]:
+        #        df[col] = df[col].apply( lambda x : x[0] if x is not None and not isinstance( x, float) else x )
+        #except Exception as e:
+        #    print( f"error at normalizing dictionary columns : {e}" )
+        #    print( 'retrun : input df' )
+        #    return df
 
         try:
             for x, y, z in zip( 
@@ -323,15 +326,6 @@ class Load():
 
         return load_results
 
-from common.utility.mysqlutility import MySQL
-from common.connection.mysql import MysqlClient
-
-from common.utility.bigqueryutility import BigQuery
-from common.connection.gcpclient import GcpClient
-
-import pandas as pd
-import time
-
 class PostETL():
     def __init__(self, local = False):
         if local:
@@ -345,12 +339,47 @@ class PostETL():
                                   project_id = GcpClient().project_id, 
                                   credits = GcpClient().get_credits() ) 
 
-    def from_mysql_tq_bq( self, query ):
-        try:
-            df = self.mysql.query_to_df( query = query )
-        except Exception as e:
-            print( e )
-            df = pd.DataFrame()
+    def get_working_query( self ):
+        end_date = pd.Timestamp.now()
+        start_date = end_date - pd.Timedelta( days=1)
 
-        if df.empty:
-            return 
+        start_date = start_date.strftime( '%Y-%m-%d' )
+        end_date = end_date.strftime( '%Y-%m-%d' )
+
+        playlist = [ 'playlist_item', 'recently_played', 'top_artist',  'top_tracks', 'saved_tracks', 'saved_albums', 'following' ]
+        queries = {}
+        for x in playlist:
+            with open( 'sql/spotify/from_mysql.sql', 'r' ) as f:
+                strsql =  f.read()
+
+                try:
+                    substr = \
+                        strsql.split( f'# @{x}' )[1].\
+                        split( f'# @end_of_{x}' )[0]
+                    
+                    substr = substr.replace( '@start_date', start_date  ).\
+                        replace( '@end_date', end_date)
+                except Exception as e:
+                    substr = ""
+                    continue 
+
+            queries[ x ] = substr
+
+        return queries
+    
+    def from_mysql_tq_bq( self, query : str, table_name : str ):
+        mysqldf = self.mysql.query_to_df( query )
+
+        new_name = table_name.replace( '_', ' ' ).title().replace( ' ', '' )
+        
+        self.bigquery.df_to_bq( df = mysqldf, 
+                                    dataset='Spotify', 
+                                    table= new_name,
+                                    new=True, 
+                                    list_exists= [ 
+                                        'artist', 'artist_id', 
+                                        'artists', 'artists_id',
+                                        'artists_name', 'artist_name',
+                                        'album_artist', 'album_artist_id' 
+                                        'album_artists', 'album_artists_id' ] )
+        
