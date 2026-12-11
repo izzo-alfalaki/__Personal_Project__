@@ -1,17 +1,11 @@
-"""
-this is gcp client for izzo, a personal service-account running around google workspace,
-was created on IAM at console. This py file simply build our gcp client by passing
-Athorization, Authentaction, scopes, roles and credientals. 
-
-by making this layers, we can now:
-   centralize any client issues issued or error on connection during workflow execution
-   - centralizing connectivity simply equal to : making a source-of-truth that controls everything
-"""
-
+import os
 import gspread
+from google import genai
 from google.cloud import bigquery
 from googleapiclient.discovery import build
 from google.oauth2.service_account import Credentials
+
+from config.genaiconfig import spotify_project
 from config.config import *
 
 role = ['https://www.googleapis.com/auth/spreadsheets'
@@ -19,13 +13,6 @@ role = ['https://www.googleapis.com/auth/spreadsheets'
         , 'https://www.googleapis.com/auth/bigquery']
 
 class GcpClient:
-    """
-    calling this client simply just import, and for configuration, 
-    we dont need to handle them further, which mean :
-      # WE ASSUME ONE SERVICE ACCOUNT WILL RUN ENTIRE WORKFLOW #
-    either way, if we had more than one gcp client, we can stimulate code here, 
-     : by include requrement for self.json_key_path at orchestration layer. 
-    """
     def __init__(self):
         self.role = role
         
@@ -57,3 +44,7 @@ class GcpClient:
     def sheet_client( self ):
         credits = self.get_credits()
         return gspread.authorize(credits)
+
+    def genai_client( self ):
+        # return genai.Client( api_key = os.getenv( "GEMINI_API_KEY" ) )
+        return genai.Client( api_key = spotify_project )

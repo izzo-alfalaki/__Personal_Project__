@@ -1,5 +1,7 @@
-create or replace table `Spotify.RecentlyPlayed` as 
+create or replace procedure Spotify.model()
+begin
 
+create or replace table `Spotify.RecentlyPlayed` as 
 select * from `Spotify.RecentlyPlayed` where safe_cast( track_type as float64 ) is null ;
 
 #######################################################################
@@ -222,7 +224,8 @@ select
   album_name,
   album_timerange, 
 
-  track_duration_ms
+  track_duration_ms,
+  count( * ) over ( partition by track_id, played_at ) as total_played,
 
    from `Spotify.RecentlyPlayed` t,
 
@@ -233,18 +236,155 @@ select
   extract( hour from local_time ) as hour_time, 
   format_datetime( '%A' , local_time ) as day_of_week,
   
-  artist, song_name, 
+  artist_id, 
+  artist, 
+  
+  coalesce( song_id, track_id ) song_id,
+  song_name, 
   safe_divide( 
-    cast( track_duration_ms as float64), 60000 ) as duration_mins, playlist_name, 
+    cast( track_duration_ms as float64), 60000 ) as duration_mins,  
   
   album_name, 
-  format_datetime( '%Y' , album_timerange) as class_of_year
+  format_datetime( '%Y' , album_timerange) as class_of_year,
+
+  case when playlist_name is null then 'No Playlist' else playlist_name end as playlist_name,
+
+  total_played
  from a 
 
  left join ( 
 
   select song_id, name as playlist_name from `Spotify.PlaylistItem`  
 
- ) beta on a.track_id = beta.song_id ;
+ ) beta on a.track_id = beta.song_id 
+;
 
 ######################################################
+
+create or replace table Spotify.GeminiSongData as
+--with izz as (
+
+with x as (
+  select max( weekly_rank ) as max_rank from `Spotify.PlaylistSumSong`
+
+)
+
+, alpha as(
+
+  select * replace( 
+    case when weekly_rank is null then 
+      x.max_rank + 1 else weekly_rank end as weekly_rank, 
+      
+    case when minutes_spend is null then 
+      0 else minutes_spend end as minutes_spend   
+      
+    ) from `Spotify.PlaylistSumSong`  cross join x 
+)
+ select 
+ case when alpha.weekly_rank is null then 0 else alpha.weekly_rank end as weekly_rank, 
+
+  coalesce( array_agg( alpha.song_id ignore nulls), 
+            array_agg( beta.song_id ignore nulls) ) song_id, 
+  
+  coalesce( array_agg( alpha.song_name ignore nulls),
+            array_agg( beta.song_name ignore nulls) ) song_name,
+  
+  coalesce( array_agg( alpha.song_class_year ignore nulls ),
+            array_agg( cast( beta.class_of_year as int64) ignore nulls ))  song_class_year,
+  
+  coalesce( array_agg( alpha.minutes_spend ignore nulls ),
+            array_agg( beta.duration_mins ignore nulls ))  minutes_spend,
+  
+  coalesce( array_agg( alpha.playlist_name ignore nulls ),
+            array_agg( beta.playlist_name ignore nulls ) ) playlist_name,
+  
+  coalesce( array_agg( alpha.playlist_ranking ignore nulls ),
+            array_agg( beta.playlist_ranking ignore nulls )  ) playlist_ranking,
+  
+  coalesce( array_agg( alpha.song_rangking_in_playlist ignore nulls ),
+            array_agg( beta.song_rangking_in_playlist ignore nulls ) )  song_rangking_in_playlist,
+  
+  array_agg( beta.hour_time IGNORE NULLS ) hour_time, 
+  array_agg( beta.day_of_week IGNORE NULLS ) day_of_week,
+  array_agg( beta.total_played IGNORE NULLS ) total_played 
+  
+  
+  from  alpha full outer join (
+    select *, 0 as playlist_ranking, 0 as song_rangking_in_playlist from `Spotify.Activity` where hour_time is not null and day_of_week is not null 
+  )  beta on alpha.song_id = beta.song_id 
+  
+  group by weekly_rank 
+  order by weekly_rank asc
+  
+--) select max(weekly_rank) from ( 
+--  with a as( select max(weekly_rank) ax from izz ) select * from izz cross join a  where weekly_rank != a.ax  ) 
+
+;
+
+######################################################
+
+create or replace table Spotify.GeminiArtistData as
+
+with x as (
+  select max( weekly_rank ) as max_rank from `Spotify.PlaylistSumArtist`
+
+)
+
+, alpha as(
+
+  select * replace( 
+    case when weekly_rank is null then 
+      x.max_rank + 1 else weekly_rank end as weekly_rank, 
+      
+    case when minutes_spend is null then 
+      0 else minutes_spend end as minutes_spend   
+      
+    ) from `Spotify.PlaylistSumArtist`  cross join x 
+)
+ select 
+ case when alpha.weekly_rank is null then 0 else alpha.weekly_rank end as weekly_rank,
+ unique_song as unique_song_played, 
+
+  coalesce( array_agg( alpha.artists_id ignore nulls), 
+            array_agg( beta.artist_id ignore nulls) ) artists_id, 
+  
+  coalesce( array_agg( alpha.artists_name ignore nulls),
+            array_agg( beta.artist ignore nulls) ) artists_name,
+  
+  coalesce( array_agg( alpha.minutes_spend ignore nulls ),
+            array_agg( beta.duration_mins ignore nulls ))  minutes_spend,
+  
+  coalesce( array_agg( alpha.playlist_name ignore nulls ),
+            array_agg( beta.playlist_name ignore nulls ) ) playlist_name,
+  
+  coalesce( array_agg( alpha.playlist_ranking ignore nulls ),
+            array_agg( beta.playlist_ranking ignore nulls )  ) playlist_ranking,
+  
+  coalesce( array_agg( alpha.song_rangking_in_playlist ignore nulls ),
+            array_agg( beta.song_rangking_in_playlist ignore nulls ) )  song_rangking_in_playlist,
+  
+  array_agg( beta.hour_time IGNORE NULLS ) hour_time, 
+  array_agg( beta.day_of_week IGNORE NULLS ) day_of_week,
+  array_agg( beta.total_played IGNORE NULLS ) total_played  
+  
+  
+  from  alpha full outer join (
+    select 
+  hour_time, day_of_week, artist_id, artist, playlist_name, 
+
+  sum( count( distinct( song_id) ) ) over ( partition by hour_time, day_of_week, artist_id, artist  ) unique_song, 
+  sum( duration_mins ) duration_mins,  
+  sum( total_played ) total_played,
+  0 as playlist_ranking, 0 as song_rangking_in_playlist
+
+from `Spotify.Activity`
+where hour_time is not null and day_of_week is not null
+group by hour_time, day_of_week, artist_id, artist, playlist_name  
+  )  beta on alpha.artists_id = beta.artist_id 
+  
+  group by weekly_rank, unique_song 
+  order by weekly_rank asc
+;
+
+######################################################
+end;

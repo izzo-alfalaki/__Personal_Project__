@@ -1,4 +1,4 @@
-CREATE OR REPLACE PROCEDURE `izzo-472202.Git.aggregate`()
+CREATE OR REPLACE PROCEDURE `Git.model`()
 begin
 CREATE OR REPLACE TABLE Git.GitActionsAgg as 
 select 

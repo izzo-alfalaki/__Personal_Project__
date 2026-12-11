@@ -116,11 +116,19 @@ def spotify_pipeline():
 
     @task
     def etl_playlist_items( runner_status, approval_result  ) : #-> str:
-        ids = approval_result.get( 'Required Refresh for' )
-        if not ids:
-            return {
-                "Immediate Break" : f"Approval Results : {approval_result}"
-            }
+        
+        try:
+            ids : pd.DataFrame
+
+            ids = approval_result.get( "Extract_Status" ).get( 'SnapshotCheck')
+            ids = ids['id'].tolist()
+
+        except Exception as e:
+            ids = approval_result.get( 'Required Refresh for' )
+            if not ids:
+                return {
+                    "Immediate Break" : f"Approval Results : {approval_result}"
+                }
 
         runner = Runner()
         
@@ -132,7 +140,7 @@ def spotify_pipeline():
 
         transform_status = {}
         try:
-            df = Transform.clean_get_user_playlist_items( data = data)
+            df = Transform.clean_get_user_playlist_items( data = data )
             transform_status[ 'Transform Stauts' ] = f"clean df : {len( df )}"
         except Exception as e:
             transform_status[ 'Exception_Transform' ] = str(e)  
@@ -155,6 +163,6 @@ def spotify_pipeline():
     runner_status = est_runner()
     playlist_status = etl_list_of_playlist( runner_status=runner_status)
     filtered_list = playlist_items_etl_approval( runner_status, list_result = playlist_status ) 
-    etl_playlist_items( runner_status=runner_status, approval_result= filtered_list )
+    etl_playlist_items( runner_status=runner_status, approval_result = filtered_list )
 
 dag = spotify_pipeline()

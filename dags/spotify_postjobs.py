@@ -71,10 +71,36 @@ def spotify_pipeline():
             try:
                 runner.from_mysql_tq_bq( q, x )
                 job_status[ x ] = f'successfully load {x} to BigQuery'
+                job_status[ 'code' ] = 1
             except Exception as e:
-                job_status[ x ] = f'Fail load {x} to BigQuery : [ {str(e)} ]'
+                raise TypeError( f'Error: {str(e)}' )
 
         return job_status
+
+    @task
+    def trigger_uploaded_df( job_status ):
+        
+        runner = PostETL()
+        trigger_result = runner.trigger_procedure()
+
+        if trigger_result.get('code') == 0:
+            raise TypeError(  f"{trigger_result.get( 'error' ) }" )
+
+        return {"previous job code" : f"{job_status.get('code')}", 
+                "trigger_results" : trigger_result }
+
+    @task
+    def get_suggestions_model( job_status ):
+        runner = PostETL()
+        dy, dz, trainer_result = runner.get_model_trainer()
+        model, usage = runner.generate_suggested_song( df = dy, dz = dz )
+        upload_result = runner.upload_gemini_product_to_bq( df = model ) 
+
+        return {"previous_job" : job_status,
+                "get model-trainer stage" : trainer_result,
+                "gemini stage" : usage,
+                "upload- stage" : upload_result
+                }
     
     runner_status = est_runner()
 
@@ -82,6 +108,10 @@ def spotify_pipeline():
 
     code = checkout_query( query_list= query_list )
 
-    from_mysql_to_bq( query_list=query_list, approval_code = code ) 
+    job_status = from_mysql_to_bq( query_list=query_list, approval_code = code ) 
+
+    trigger_status = trigger_uploaded_df(job_status=job_status )
+
+    get_suggestions_model( job_status = trigger_status )
 
 dag = spotify_pipeline()

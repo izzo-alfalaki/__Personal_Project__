@@ -7,8 +7,11 @@ from common.connection.mysql import MysqlClient
 from common.utility.bigqueryutility import BigQuery
 from common.connection.gcpclient import GcpClient
 
+from common.utility.genaiutility import GenAI, SuggestedSong
+
 import pandas as pd
 import time
+import json
 
 class Runner:
     def __init__(self, local = False):
@@ -338,6 +341,8 @@ class PostETL():
         self.bigquery = BigQuery( client = GcpClient().bq_client(), 
                                   project_id = GcpClient().project_id, 
                                   credits = GcpClient().get_credits() ) 
+                
+        self.gemini = GenAI( client = GcpClient().genai_client() )
 
     def get_working_query( self ):
         end_date = pd.Timestamp.now()
@@ -382,4 +387,86 @@ class PostETL():
                                         'artists_name', 'artist_name',
                                         'album_artist', 'album_artist_id' 
                                         'album_artists', 'album_artists_id' ] )
+
+    def trigger_procedure( self ):
+        trigger_results = {}
+        query = 'call Spotify.model();'
+        try:
+            job = self.bigquery.client.query( query )
+            job.result()
+            trigger_results[ query ] = f" success : { job.job_id } "
+            trigger_results[ 'code' ] = 1
+        except Exception as e:
+            trigger_results[ 'error' ] = f"Error : { str(e) }"
+            trigger_results[ 'code' ] = 0
         
+        return trigger_results       
+
+    def get_model_trainer( self ):
+        trigger_results = {}
+
+        query = "select * from Spotify.GeminiSongData;"
+        try:
+            dy = self.bigquery.query_to_dataframe( query = query )
+            info = f'successfully execueted [ len(df) = { len(dy) } ]'
+        except Exception as e:
+            raise TypeError( f'Error: {str(e)}' ) 
+         
+        trigger_results[ query ] = info
+
+        query = """
+        select 
+            concat(  song_title, "by", artist ) as prev_suggestion 
+        from Spotify.WeeklySuggestion;
+        """
+        try:
+            dz = self.bigquery.query_to_dataframe( query = query )
+            dz = dz['prev_suggestion'].tolist()
+            info = f'successfully execueted [ len(df) = { len(dz) } ]'
+        except Exception as e:
+            raise TypeError( f'Error: {str(e)}' )
+
+        trigger_results[ query ] = info
+
+        return dy, dz, trigger_results 
+
+    def generate_suggested_song( self, df : pd.DataFrame, dz : list ):
+        prompt = f"""
+            song_metrics = {json.dumps(df.to_dict(orient="records"), separators=(",", ":"), default=str)}
+
+            Generate a json-structured response of song suggestion:
+            1. Suggests new 6 songs for each playlist.
+            2. Use metrics such as weekly rank and minutes and so on ; to create algorithm and support your suggestions.
+                Example:namely top 1 song for playlist X is Y song, by Z artists. to suggest a new song for users: 
+                        we can find more underrated song of artist  Z, or any other song similar vibe like Y, 
+                        or any song from artists related to artist Z
+            3. suggested song cannot be a song that already available in playlist (song_metrics data) .
+            """.strip()
+
+        if dz:
+            prompt = prompt + f"while predicted song cannot be in this list { dz }."
+
+        response = self.gemini.generate_content( prompt=prompt, return_df= SuggestedSong )
+        data, usage = self.gemini.mime_response( response = response, text = False)
+        model  = pd.DataFrame( data )
+
+        return model, usage
+
+    def upload_gemini_product_to_bq( self , df ):
+        upload_status = {}
+        try:
+            self.bigquery.df_to_bq( 
+                df = df, dataset="Spotify", table = "WeeklySuggestion", new = False  )
+            upload_status[ 'upload_status' ] = f"uploaded {len(df)} to WeeklySuggestion"
+        except:
+            try:
+                self.bigquery.df_to_bq( 
+                                df = df, dataset="Spotify", table = "WeeklySuggestion_failappend", new = False  )
+                upload_status[ 'upload_status' ] = f"uploaded {len(df)} to WeeklySuggestion"
+            except Exception as e:
+                raise TypeError( f'Error: {str(e)}' )
+            
+
+        
+
+    
