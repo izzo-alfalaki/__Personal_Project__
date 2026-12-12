@@ -1,7 +1,6 @@
 from config.config import *
 
 x = get_json( 'genai' )
-print( x )
 
 spotify_project = x.get( "Spotify x Gemini Project" ).get( "API_KEY" )
 spotify_project_id = x.get( "Spotify x Gemini Project" ).get( "PROJECT_ID" )

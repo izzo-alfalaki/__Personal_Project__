@@ -424,7 +424,8 @@ class PostETL():
             dz = dz['prev_suggestion'].tolist()
             info = f'successfully execueted [ len(df) = { len(dz) } ]'
         except Exception as e:
-            raise TypeError( f'Error: {str(e)}' )
+            dz = []
+            info = f'{str( e )} [ len(df) = { len(dz) } ]'
 
         trigger_results[ query ] = info
 
@@ -441,7 +442,8 @@ class PostETL():
                         we can find more underrated song of artist  Z, or any other song similar vibe like Y, 
                         or any song from artists related to artist Z
             3. suggested song cannot be a song that already available in playlist (song_metrics data) .
-            """.strip()
+            """\
+            .strip()
 
         if dz:
             prompt = prompt + f"while predicted song cannot be in this list { dz }."

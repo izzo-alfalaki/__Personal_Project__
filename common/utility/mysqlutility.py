@@ -46,7 +46,9 @@ class MySQL:
         eng = self.engine.begin()
         
         df = self.clean_table(df)
-        df[ 'unique_timestamp' ] = str(pd.Timestamp.now())
+        
+        if 'unique_timestamp' not in df.columns:
+            df[ 'unique_timestamp' ] = str(pd.Timestamp.now())
 
         with eng as connection:
             df.to_sql(
